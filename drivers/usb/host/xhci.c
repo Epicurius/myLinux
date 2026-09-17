@@ -4199,6 +4199,59 @@ static int xhci_reserve_host_control_ep_resources(struct xhci_hcd *xhci)
 	return 0;
 }
 
+static int xhci_enable_slot(struct xhci_hcd *xhci, int *slot_id)
+{
+	struct xhci_command *command;
+	unsigned long flags;
+	int ret;
+
+	if (xhci->quirks & XHCI_EP_LIMIT_QUIRK) {
+		spin_lock_irqsave(&xhci->lock, flags);
+		ret = xhci_reserve_host_control_ep_resources(xhci);
+		spin_unlock_irqrestore(&xhci->lock, flags);
+		if (ret)
+			return -ENOSPC;
+	}
+
+	command = xhci_alloc_command(xhci, true, GFP_KERNEL);
+	if (!command) {
+		ret = -ENOMEM;
+		goto free_resources;
+	}
+
+	spin_lock_irqsave(&xhci->lock, flags);
+
+	ret = xhci_queue_slot_control(xhci, command, TRB_ENABLE_SLOT, 0);
+	if (ret) {
+		spin_unlock_irqrestore(&xhci->lock, flags);
+		goto free_command;
+	}
+
+	xhci_ring_cmd_db(xhci);
+
+	spin_unlock_irqrestore(&xhci->lock, flags);
+
+	wait_for_completion(command->completion);
+
+	if (command->slot_id) {
+		xhci_dbg(xhci, "Slot %u enabled\n", command->slot_id);
+		*slot_id = command->slot_id;
+	} else {
+		xhci_err(xhci, "Error while assigning enabling slot: %s\n",
+			 xhci_trb_comp_code_string(command->status));
+		ret = -EIO;
+	}
+
+free_command:
+	xhci_free_command(xhci, command);
+free_resources:
+	if (ret && xhci->quirks & XHCI_EP_LIMIT_QUIRK) {
+		spin_lock_irqsave(&xhci->lock, flags);
+		xhci->num_active_eps -= 1;
+		spin_unlock_irqrestore(&xhci->lock, flags);
+	}
+	return ret;
+}
 
 /*
  * Returns 0 if the xHC ran out of device slots, the Enable Slot command
@@ -4209,49 +4262,11 @@ int xhci_alloc_dev(struct usb_hcd *hcd, struct usb_device *udev)
 	struct xhci_hcd *xhci = hcd_to_xhci(hcd);
 	unsigned long flags;
 	int ret, slot_id;
-	struct xhci_command *command;
 
-	command = xhci_alloc_command(xhci, true, GFP_KERNEL);
-	if (!command)
+	ret = xhci_enable_slot(xhci, &slot_id);
+	if (ret)
 		return 0;
 
-	spin_lock_irqsave(&xhci->lock, flags);
-	ret = xhci_queue_slot_control(xhci, command, TRB_ENABLE_SLOT, 0);
-	if (ret) {
-		spin_unlock_irqrestore(&xhci->lock, flags);
-		xhci_dbg(xhci, "FIXME: allocate a command ring segment\n");
-		xhci_free_command(xhci, command);
-		return 0;
-	}
-	xhci_ring_cmd_db(xhci);
-	spin_unlock_irqrestore(&xhci->lock, flags);
-
-	wait_for_completion(command->completion);
-	slot_id = command->slot_id;
-
-	if (!slot_id || command->status != COMP_SUCCESS) {
-		xhci_err(xhci, "Error while assigning device slot ID: %s\n",
-			 xhci_trb_comp_code_string(command->status));
-		xhci_err(xhci, "Max number of devices this xHCI host supports is %u.\n",
-			 xhci->max_slots);
-		xhci_free_command(xhci, command);
-		return 0;
-	}
-
-	xhci_free_command(xhci, command);
-
-	if ((xhci->quirks & XHCI_EP_LIMIT_QUIRK)) {
-		spin_lock_irqsave(&xhci->lock, flags);
-		ret = xhci_reserve_host_control_ep_resources(xhci);
-		if (ret) {
-			spin_unlock_irqrestore(&xhci->lock, flags);
-			xhci_warn(xhci, "Not enough host resources, "
-					"active endpoint contexts = %u\n",
-					xhci->num_active_eps);
-			goto disable_slot;
-		}
-		spin_unlock_irqrestore(&xhci->lock, flags);
-	}
 	/* Use GFP_NOIO, since this function can be called from
 	 * xhci_discover_or_reset_device(), which may be called as part of
 	 * mass storage driver error handling.
