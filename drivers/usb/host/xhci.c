@@ -4260,18 +4260,20 @@ free_resources:
 int xhci_alloc_dev(struct usb_hcd *hcd, struct usb_device *udev)
 {
 	struct xhci_hcd *xhci = hcd_to_xhci(hcd);
+	struct xhci_virt_device *vdev;
 	unsigned long flags;
-	int ret, slot_id;
+	unsigned int slot_id;
 
-	ret = xhci_enable_slot(xhci, &slot_id);
-	if (ret)
+	if (xhci_enable_slot(xhci, &slot_id))
 		return 0;
 
-	/* Use GFP_NOIO, since this function can be called from
+	/*
+	 * Use GFP_NOIO, since this function can be called from
 	 * xhci_discover_or_reset_device(), which may be called as part of
 	 * mass storage driver error handling.
 	 */
-	if (!xhci_alloc_virt_device(xhci, slot_id, udev, GFP_NOIO)) {
+	vdev = xhci_alloc_virt_device(xhci, GFP_NOIO);
+	if (!vdev) {
 		xhci_warn(xhci, "Could not allocate xHCI USB device data structures\n");
 		if (xhci->quirks & XHCI_EP_LIMIT_QUIRK) {
 			spin_lock_irqsave(&xhci->lock, flags);
@@ -4281,9 +4283,30 @@ int xhci_alloc_dev(struct usb_hcd *hcd, struct usb_device *udev)
 		goto disable_slot;
 	}
 
+	xhci->devs[slot_id] = vdev;
+	vdev->slot_id = slot_id;
+
+	xhci_ring_init(xhci, vdev->eps[0].ring);
+
+	/* Initialize the cancellation and bandwidth list for all endpoints */
+	for (int i = 0; i < 31; i++) {
+		vdev->eps[i].ep_index = i;
+		vdev->eps[i].vdev = vdev;
+		INIT_LIST_HEAD(&vdev->eps[i].cancelled_td_list);
+		INIT_LIST_HEAD(&vdev->eps[i].bw_endpoint_list);
+	}
+
+	/* Point to output device context in dcbaa. */
+	xhci->dcbaa.ctx_array[slot_id] = cpu_to_le64(vdev->out_ctx->dma);
+	xhci_dbg(xhci, "Set slot id %d dcbaa entry %p to 0x%llx\n", slot_id,
+		 &xhci->dcbaa.ctx_array[slot_id], le64_to_cpu(xhci->dcbaa.ctx_array[slot_id]));
+
+	vdev->udev = udev;
 	udev->slot_id = slot_id;
 
 	xhci_debugfs_create_slot(xhci, slot_id);
+
+	trace_xhci_alloc_dev(vdev);
 
 	/*
 	 * If resetting upon resume, we can't put the controller into runtime
