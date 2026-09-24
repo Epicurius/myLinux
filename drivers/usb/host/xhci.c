@@ -3917,7 +3917,7 @@ void xhci_free_device_endpoint_resources(struct xhci_hcd *xhci,
  *
  * If the virt_dev to be reset does not exist or does not match the udev,
  * it means the device is lost, possibly due to the xHC restore error and
- * re-initialization during S3/S4. In this case, call xhci_alloc_dev() to
+ * re-initialization during S3/S4. In this case, call xhci_create_device() to
  * re-allocate the device.
  */
 static int xhci_discover_or_reset_device(struct usb_hcd *hcd,
@@ -3943,7 +3943,7 @@ static int xhci_discover_or_reset_device(struct usb_hcd *hcd,
 			 slot_id, !virt_dev ? "exist" : "match the udev");
 
 		/* Returns 1 on success. Translate that to 0 for this path. */
-		if (xhci_alloc_dev(hcd, udev) == 1)
+		if (xhci_create_device(hcd, udev) == 1)
 			return 0;
 		return -EINVAL;
 	}
@@ -3964,7 +3964,7 @@ static int xhci_discover_or_reset_device(struct usb_hcd *hcd,
 		 */
 		ret = xhci_disable_and_free_slot(xhci, udev->slot_id);
 		if (!ret) {
-			ret = xhci_alloc_dev(hcd, udev);
+			ret = xhci_create_device(hcd, udev);
 			if (ret == 1)
 				ret = 0;
 			else
@@ -4087,7 +4087,7 @@ command_cleanup:
  * disconnected, and all traffic has been stopped and the endpoints have been
  * disabled.  Free any HC data structures associated with that device.
  */
-static void xhci_free_dev(struct usb_hcd *hcd, struct usb_device *udev)
+static void xhci_remove_device(struct usb_hcd *hcd, struct usb_device *udev)
 {
 	struct xhci_hcd *xhci = hcd_to_xhci(hcd);
 	struct xhci_virt_device *virt_dev;
@@ -4257,7 +4257,7 @@ free_resources:
  * Returns 0 if the xHC ran out of device slots, the Enable Slot command
  * timed out, or allocating memory failed.  Returns 1 on success.
  */
-int xhci_alloc_dev(struct usb_hcd *hcd, struct usb_device *udev)
+int xhci_create_device(struct usb_hcd *hcd, struct usb_device *udev)
 {
 	struct xhci_hcd *xhci = hcd_to_xhci(hcd);
 	struct xhci_virt_device *vdev;
@@ -4459,7 +4459,7 @@ static int xhci_setup_device(struct usb_hcd *hcd, struct usb_device *udev,
 		if (!virt_dev->sideband) {
 			ret = xhci_disable_and_free_slot(xhci, udev->slot_id);
 			if (!ret) {
-				if (xhci_alloc_dev(hcd, udev) == 1)
+				if (xhci_create_device(hcd, udev) == 1)
 					xhci_setup_addressable_virt_dev(xhci, udev);
 			}
 		}
@@ -5644,8 +5644,8 @@ static const struct hc_driver xhci_hc_driver = {
 	.unmap_urb_for_dma =    xhci_unmap_urb_for_dma,
 	.urb_enqueue =		xhci_urb_enqueue,
 	.urb_dequeue =		xhci_urb_dequeue,
-	.alloc_dev =		xhci_alloc_dev,
-	.free_dev =		xhci_free_dev,
+	.alloc_dev =		xhci_create_device,
+	.free_dev =		xhci_remove_device,
 	.alloc_streams =	xhci_alloc_streams,
 	.free_streams =		xhci_free_streams,
 	.add_endpoint =		xhci_add_endpoint,
