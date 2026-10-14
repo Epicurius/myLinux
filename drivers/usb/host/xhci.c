@@ -4398,6 +4398,7 @@ static int xhci_setup_device(struct usb_hcd *hcd, struct usb_device *udev,
 	}
 
 	virt_dev = xhci->devs[udev->slot_id];
+	struct xhci_virt_device *vdev = virt_dev;
 
 	if (WARN_ON(!virt_dev)) {
 		/*
@@ -4443,11 +4444,19 @@ static int xhci_setup_device(struct usb_hcd *hcd, struct usb_device *udev,
 	 * virt_device realloaction after a resume with an xHCI power loss,
 	 * then set up the slot context.
 	 */
-	if (!slot_ctx->dev_info)
+	//printk("NIK: slot %d fist address: %d\n", udev->slot_id, !!(slot_ctx->dev_info));
+	int first = 0;
+	if (!slot_ctx->dev_info) {
+		first = 1;
+		if (xhci->error_vdev == vdev)
+			printk("NIK: xhci_setup_addressable_virt_dev()\n");
 		xhci_setup_addressable_virt_dev(xhci, udev);
 	/* Otherwise, update the control endpoint ring enqueue pointer. */
-	else
+	} else {
+		if (xhci->error_vdev == vdev)
+			printk("NIK: xhci_copy_ep0_dequeue_into_input_ctx()\n");
 		xhci_copy_ep0_dequeue_into_input_ctx(xhci, udev);
+	}
 	ctrl_ctx->add_flags = cpu_to_le32(SLOT_FLAG | EP0_FLAG);
 	ctrl_ctx->drop_flags = 0;
 
@@ -4455,20 +4464,26 @@ static int xhci_setup_device(struct usb_hcd *hcd, struct usb_device *udev,
 	trace_xhci_address_ctrl_ctx(ctrl_ctx);
 	trace_xhci_setup_device(virt_dev);
 
-	spin_lock_irqsave(&xhci->lock, flags);
-	ret = xhci_queue_address_device(xhci, command, virt_dev->in_ctx->dma,
-					udev->slot_id, setup);
-	if (ret) {
+	if (udev->slot_id > 1 && setup == SETUP_CONTEXT_ADDRESS && !xhci->error_vdev) {
+		printk("NIK: slot_id %d COMP_USB_TRANSACTION_ERROR First %d\n", udev->slot_id, first);
+		xhci->error_vdev = vdev;
+		command->status = COMP_USB_TRANSACTION_ERROR;
+	} else {
+		spin_lock_irqsave(&xhci->lock, flags);
+		ret = xhci_queue_address_device(xhci, command, virt_dev->in_ctx->dma,
+						udev->slot_id, setup);
+		if (ret) {
+			spin_unlock_irqrestore(&xhci->lock, flags);
+			xhci_dbg_trace(xhci, trace_xhci_dbg_address,
+					"FIXME: allocate a command ring segment");
+			goto out;
+		}
+		xhci_ring_cmd_db(xhci);
 		spin_unlock_irqrestore(&xhci->lock, flags);
-		xhci_dbg_trace(xhci, trace_xhci_dbg_address,
-				"FIXME: allocate a command ring segment");
-		goto out;
-	}
-	xhci_ring_cmd_db(xhci);
-	spin_unlock_irqrestore(&xhci->lock, flags);
 
-	/* ctrl tx can take up to 5 sec; XXX: need more time for xHC? */
-	wait_for_completion(command->completion);
+		/* ctrl tx can take up to 5 sec; XXX: need more time for xHC? */
+		wait_for_completion(command->completion);
+	}
 
 	/* FIXME: From section 4.3.4: "Software shall be responsible for timing
 	 * the SetAddress() "recovery interval" required by USB and aborting the
@@ -4487,7 +4502,7 @@ static int xhci_setup_device(struct usb_hcd *hcd, struct usb_device *udev,
 		ret = -EINVAL;
 		break;
 	case COMP_USB_TRANSACTION_ERROR:
-		dev_warn(&udev->dev, "Device not responding to setup %s.\n", act);
+		dev_warn(&udev->dev, "NIK: Device %d not responding to setup %s.\n", udev->slot_id, act);
 
 		mutex_unlock(&xhci->mutex);
 
