@@ -3938,33 +3938,18 @@ static int xhci_discover_or_reset_device(struct usb_hcd *hcd,
 	xhci = hcd_to_xhci(hcd);
 	slot_id = udev->slot_id;
 	virt_dev = xhci->devs[slot_id];
-	if (!virt_dev) {
-		xhci_dbg(xhci, "The device to be reset with slot ID %u does "
-				"not exist. Re-allocate the device\n", slot_id);
-		ret = xhci_alloc_dev(hcd, udev);
-		if (ret == 1)
+	if (!virt_dev || virt_dev->udev != udev) {
+		xhci_dbg(xhci, "The device to be reset with slot ID %u does not %s. Re-allocate the device\n",
+			 slot_id, !virt_dev ? "exist" : "match the udev");
+
+		/* Returns 1 on success. Translate that to 0 for this path. */
+		if (xhci_alloc_dev(hcd, udev) == 1)
 			return 0;
-		else
-			return -EINVAL;
+		return -EINVAL;
 	}
 
 	if (virt_dev->tt_info)
 		old_active_eps = virt_dev->tt_info->active_eps;
-
-	if (virt_dev->udev != udev) {
-		/* If the virt_dev and the udev does not match, this virt_dev
-		 * may belong to another udev.
-		 * Re-allocate the device.
-		 */
-		xhci_dbg(xhci, "The device to be reset with slot ID %u does "
-				"not match the udev. Re-allocate the device\n",
-				slot_id);
-		ret = xhci_alloc_dev(hcd, udev);
-		if (ret == 1)
-			return 0;
-		else
-			return -EINVAL;
-	}
 
 	/* If device is not setup, there is no point in resetting it */
 	slot_ctx = xhci_get_slot_ctx(xhci, virt_dev->out_ctx);
