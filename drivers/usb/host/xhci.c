@@ -4159,16 +4159,6 @@ int xhci_disable_slot(struct xhci_hcd *xhci, u32 slot_id)
 	return 0;
 }
 
-int xhci_disable_and_free_slot(struct xhci_hcd *xhci, u32 slot_id)
-{
-	struct xhci_virt_device *vdev = xhci->devs[slot_id];
-	int ret;
-
-	ret = xhci_disable_slot(xhci, slot_id);
-	xhci_free_virt_device(xhci, vdev, slot_id);
-	return ret;
-}
-
 /*
  * Checks if we have enough host controller resources for the default control
  * endpoint.
@@ -4272,7 +4262,8 @@ int xhci_create_device(struct usb_hcd *hcd, struct usb_device *udev)
 			xhci->num_active_eps -= 1;
 			spin_unlock_irqrestore(&xhci->lock, flags);
 		}
-		goto disable_slot;
+		xhci_disable_slot(xhci, slot_id);
+		return 0;
 	}
 
 	xhci->devs[slot_id] = vdev;
@@ -4310,11 +4301,6 @@ int xhci_create_device(struct usb_hcd *hcd, struct usb_device *udev)
 	/* Is this a LS or FS device under a HS hub? */
 	/* Hub or peripheral? */
 	return 1;
-
-disable_slot:
-	xhci_disable_and_free_slot(xhci, slot_id);
-
-	return 0;
 }
 
 int xhci_reenable_slot(struct xhci_hcd *xhci, struct xhci_virt_device *vdev)
