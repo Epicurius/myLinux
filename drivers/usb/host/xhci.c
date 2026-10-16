@@ -4325,6 +4325,63 @@ disable_slot:
 	return 0;
 }
 
+static int xhci_reenable_slot(struct xhci_hcd *xhci, struct xhci_virt_device *vdev)
+{
+	struct xhci_slot_ctx *slot_ctx;
+	struct xhci_segment *seg;
+	struct usb_device *udev;
+	unsigned int old_slot_id;
+	int ret;
+
+	udev = vdev->udev;
+	old_slot_id = vdev->slot_id;
+	ret = xhci_disable_slot(xhci, vdev->slot_id);
+	if (ret)
+		return ret;
+
+	/*
+	 * Disable slot command completion handles:
+	 *  xhci->dcbaa.ctx_array[slot_id]
+	 *  xhci->devs[slot_id]
+	 *  xhci->num_enabled_eps
+	*/
+	udev->slot_id = 0;
+
+	/* Context data buffer must be cleared, due to old ID */
+	memset(vdev->out_ctx->bytes, 0, vdev->out_ctx->size);
+	memset(vdev->in_ctx->bytes, 0, vdev->in_ctx->size);
+
+	/* Only EP0 is present during address device  */
+	xhci_for_each_ring_seg(vdev->eps[0].ring->first_seg, seg)
+		memset(seg->trbs, 0, sizeof(union xhci_trb) * TRBS_PER_SEGMENT);
+	xhci_ring_init(xhci, vdev->eps[0].ring);
+
+	/*
+	 * So that xhci_setup_addressable_virt_dev() is called again.
+	 * Could update xhci_setup_addressable_virt_dev() to set deq as current deq,
+	 * then need to clear ring?
+	*/
+	slot_ctx = xhci_get_slot_ctx(xhci, vdev->in_ctx);
+	slot_ctx->dev_info = 0;
+
+	ret = xhci_enable_slot(xhci, &vdev->slot_id);
+	if (ret) {
+		/* Maybe free virt device and modify usb core to not retry on -ENOMEM, etc.? */
+		return ret;
+	}
+
+	xhci->devs[vdev->slot_id] = vdev;
+	udev->slot_id = vdev->slot_id;
+
+	xhci->dcbaa.ctx_array[vdev->slot_id] = cpu_to_le64(vdev->out_ctx->dma);
+
+	/* On disable slot completion, slot debugfs is always destroyed */
+	xhci_debugfs_create_slot(xhci, vdev->slot_id);
+
+	xhci_dbg(xhci, "Reenable slot %d, now slot %d\n", old_slot_id, vdev->slot_id);
+	return 0;
+}
+
 /**
  * xhci_setup_device - issues an Address Device command to assign a unique
  *			USB bus address.
@@ -4456,15 +4513,23 @@ static int xhci_setup_device(struct usb_hcd *hcd, struct usb_device *udev,
 
 		mutex_unlock(&xhci->mutex);
 
-		if (!virt_dev->sideband) {
-			ret = xhci_disable_and_free_slot(xhci, udev->slot_id);
-			if (!ret) {
-				if (xhci_create_device(hcd, udev) == 1)
-					xhci_setup_addressable_virt_dev(xhci, udev);
-			}
-		}
+		/*
+		 * FIX: If an Address Device Command fails with USB Transaction Error and the target
+		 * device is behind a TT, software shall issue a ClearFeature(CLEAR_TT_BUFFER)
+		 * request to TT in the HS hub.
+		 * usb_hub_clear_tt_buffer() does not work for this.
+		 *
+		 * if (udev->tt && udev->tt->hub->parent)
+		 * 	usb_hub_clear_tt_buffer_addrdev(struct usb_device *udev)
+		 */
+
 		kfree(command->completion);
 		kfree(command);
+
+		/* Only works with CONFIG_USB_FEW_INIT_RETRIES disabled */
+		if (!virt_dev->sideband) {
+			xhci_reenable_slot(xhci, virt_dev);
+		}
 		return -EPROTO;
 	case COMP_INCOMPATIBLE_DEVICE_ERROR:
 		dev_warn(&udev->dev,
