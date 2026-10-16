@@ -401,16 +401,6 @@ DECLARE_EVENT_CLASS(xhci_log_slot_ctx,
 	)
 );
 
-DEFINE_EVENT(xhci_log_slot_ctx, xhci_alloc_dev,
-	TP_PROTO(struct xhci_slot_ctx *ctx),
-	TP_ARGS(ctx)
-);
-
-DEFINE_EVENT(xhci_log_slot_ctx, xhci_free_dev,
-	TP_PROTO(struct xhci_slot_ctx *ctx),
-	TP_ARGS(ctx)
-);
-
 DEFINE_EVENT(xhci_log_slot_ctx, xhci_handle_cmd_disable_slot,
 	TP_PROTO(struct xhci_slot_ctx *ctx),
 	TP_ARGS(ctx)

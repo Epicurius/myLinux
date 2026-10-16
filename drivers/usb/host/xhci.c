@@ -4106,7 +4106,6 @@ static void xhci_free_dev(struct usb_hcd *hcd, struct usb_device *udev)
 {
 	struct xhci_hcd *xhci = hcd_to_xhci(hcd);
 	struct xhci_virt_device *virt_dev;
-	struct xhci_slot_ctx *slot_ctx;
 	unsigned long flags;
 	int i, ret;
 
@@ -4126,8 +4125,6 @@ static void xhci_free_dev(struct usb_hcd *hcd, struct usb_device *udev)
 		return;
 
 	virt_dev = xhci->devs[udev->slot_id];
-	slot_ctx = xhci_get_slot_ctx(xhci, virt_dev->out_ctx);
-	trace_xhci_free_dev(slot_ctx);
 
 	/* Stop any wayward timer functions (which may grab the lock) */
 	for (i = 0; i < 31; i++)
@@ -4225,8 +4222,6 @@ static int xhci_reserve_host_control_ep_resources(struct xhci_hcd *xhci)
 int xhci_alloc_dev(struct usb_hcd *hcd, struct usb_device *udev)
 {
 	struct xhci_hcd *xhci = hcd_to_xhci(hcd);
-	struct xhci_virt_device *vdev;
-	struct xhci_slot_ctx *slot_ctx;
 	unsigned long flags;
 	int ret, slot_id;
 	struct xhci_command *command;
@@ -4285,9 +4280,6 @@ int xhci_alloc_dev(struct usb_hcd *hcd, struct usb_device *udev)
 		}
 		goto disable_slot;
 	}
-	vdev = xhci->devs[slot_id];
-	slot_ctx = xhci_get_slot_ctx(xhci, vdev->out_ctx);
-	trace_xhci_alloc_dev(slot_ctx);
 
 	udev->slot_id = slot_id;
 
