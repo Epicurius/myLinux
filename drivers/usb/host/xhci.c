@@ -4394,10 +4394,10 @@ static int xhci_setup_device(struct usb_hcd *hcd, struct usb_device *udev,
 	ctrl_ctx->drop_flags = 0;
 
 	trace_xhci_address_ctx(xhci, virt_dev->in_ctx);
-
 	trace_xhci_address_ctrl_ctx(ctrl_ctx);
-	spin_lock_irqsave(&xhci->lock, flags);
 	trace_xhci_setup_device(virt_dev);
+
+	spin_lock_irqsave(&xhci->lock, flags);
 	ret = xhci_queue_address_device(xhci, command, virt_dev->in_ctx->dma,
 					udev->slot_id, setup);
 	if (ret) {
