@@ -3902,8 +3902,6 @@ void xhci_free_device_endpoint_resources(struct xhci_hcd *xhci,
 				xhci->num_active_eps);
 }
 
-static void xhci_free_dev(struct usb_hcd *hcd, struct usb_device *udev);
-
 /*
  * This submits a Reset Device Command, which will set the device state to 0,
  * set the device address to 0, and disable all the endpoints except the default
