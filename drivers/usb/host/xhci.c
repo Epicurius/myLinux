@@ -3962,15 +3962,7 @@ static int xhci_discover_or_reset_device(struct usb_hcd *hcd,
 		 * Obtaining a new device slot to inform the xHCI host that
 		 * the USB device has been reset.
 		 */
-		ret = xhci_disable_and_free_slot(xhci, udev->slot_id);
-		if (!ret) {
-			ret = xhci_create_device(hcd, udev);
-			if (ret == 1)
-				ret = 0;
-			else
-				ret = -EINVAL;
-		}
-		return ret;
+		return xhci_reenable_slot(xhci, virt_dev);
 	}
 
 	trace_xhci_discover_or_reset_device(slot_ctx);
@@ -4325,7 +4317,7 @@ disable_slot:
 	return 0;
 }
 
-static int xhci_reenable_slot(struct xhci_hcd *xhci, struct xhci_virt_device *vdev)
+int xhci_reenable_slot(struct xhci_hcd *xhci, struct xhci_virt_device *vdev)
 {
 	struct xhci_slot_ctx *slot_ctx;
 	struct xhci_segment *seg;
