@@ -4418,9 +4418,10 @@ static int queue_command(struct xhci_hcd *xhci, struct xhci_command *cmd,
 
 	if (trb_is_link(xhci->cmd_ring->enqueue))
 		inc_enq_past_link(xhci, xhci->cmd_ring, 0);
-	if (last_trb_on_seg(xhci->cmd_ring->enq_seg, xhci->cmd_ring->enqueue))
+	if (last_trb_on_seg(xhci->cmd_ring->enq_seg, xhci->cmd_ring->enqueue)) {
 		xhci_warn(xhci, "Missing link TRB at end of ring segment\n");
 		return -EINVAL;
+	}
 
 	cmd->command_trb = xhci->cmd_ring->enqueue;
 
